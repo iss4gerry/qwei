@@ -1,0 +1,20 @@
+{
+  "name": "sql-terminal-client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Terminal PostgreSQL client with natural language + LLM",
+  "scripts": {
+    "setup": "node scripts/setup.js",
+    "start": "node src/index.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "chalk": "^5.3.0",
+    "dotenv": "^16.4.5",
+    "inquirer": "^9.2.12",
+    "pg": "^8.13.1"
+  }
+}
