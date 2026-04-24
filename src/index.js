@@ -1,6 +1,6 @@
 import chalk from "chalk";
 import { getConfig, assertDbConfig } from "./config.js";
-import { createPool, printPublicTablesSummary } from "./db.js";
+import { createDatabaseClient, printPublicTablesSummary } from "./db.js";
 import { runRepl } from "./repl.js";
 
 async function main() {
@@ -17,36 +17,41 @@ async function main() {
     process.exit(1);
   }
 
-  const pool = createPool(cfg.DATABASE_URL);
-  pool.on("error", (err) => {
-    console.error(chalk.red("PostgreSQL pool error:"), err.message);
+  const db = createDatabaseClient(cfg.DATABASE_URL, cfg.DB_TYPE);
+  const engine = cfg.DB_TYPE === "mysql" ? "MySQL" : "PostgreSQL";
+
+  db.on("error", (err) => {
+    console.error(chalk.red(`${engine} pool error:`), err.message);
   });
 
+  const ping =
+    cfg.DB_TYPE === "mysql"
+      ? "SELECT DATABASE() AS db, USER() AS usr"
+      : "SELECT current_database() AS db, current_user AS usr";
+
   try {
-    const client = await pool.connect();
-    const { rows } = await client.query("SELECT current_database() AS db, current_user AS usr");
-    client.release();
-    const info = rows[0];
+    const res = await db.query(ping);
+    const info = res.rows[0];
     console.log(
       chalk.green("  ✓ ") +
         chalk.bold("Connected") +
         chalk.gray(" to ") +
-        chalk.cyan.bold(String(info.db)) +
+        chalk.cyan.bold(String(info?.db ?? "?")) +
         chalk.gray(" as ") +
-        chalk.yellow(String(info.usr)),
+        chalk.yellow(String(info?.usr ?? "?")),
     );
-    await printPublicTablesSummary(pool);
+    await printPublicTablesSummary(db, console.log);
     console.log();
   } catch (e) {
-    console.error(chalk.red("Failed to connect to PostgreSQL:"), e.message);
-    await pool.end();
+    console.error(chalk.red(`Failed to connect to ${engine}:`), (e && e.message) || e);
+    await db.end();
     process.exit(1);
   }
 
   try {
-    await runRepl({ pool, cfg });
+    await runRepl({ db, cfg });
   } finally {
-    await pool.end();
+    await db.end();
   }
 }
 

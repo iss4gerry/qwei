@@ -51,11 +51,18 @@ function cmdRow(out, key, desc) {
   emit(out, "  " + chalk.cyan(key.padEnd(16)) + chalk.gray(desc) + "\n");
 }
 
+function tablesCmdDescription(dbType) {
+  if (dbType === "mysql") {
+    return "List tables in the current database (same as mysql client \\dt, \\d)";
+  }
+  return "List tables in public schema (same as psql \\dt or \\d)";
+}
+
 /**
  * Full command list (same for startup and /help).
  * @param {(s: string) => void} write
  */
-export function printCommandsReference(write, mode) {
+export function printCommandsReference(write, mode, dbType = "postgres") {
   wline(write);
   hr(write);
   wline(write, chalk.bold.white("  Command reference"));
@@ -72,7 +79,7 @@ export function printCommandsReference(write, mode) {
   cmdRow(write, "/help", "Show this list");
   cmdRow(write, "/clear", "Clear the terminal screen");
   cmdRow(write, "/mode", "Toggle verify ⟷ swift");
-  cmdRow(write, "/tables", "List tables in public schema (same as psql \\dt or \\d)");
+  cmdRow(write, "/tables", tablesCmdDescription(dbType));
   cmdRow(write, "/schema", "Reload schema cache for LLM");
   cmdRow(write, "/plan", "EXPLAIN last query + LLM explanation");
   cmdRow(write, "/q", "Quit");
@@ -81,13 +88,14 @@ export function printCommandsReference(write, mode) {
   wline(write);
 }
 
-export function printStartupBanner(write, { mode, appName = "qwei" }) {
+export function printStartupBanner(write, { mode, appName = "qwei", dbType = "postgres" }) {
   wline(write);
   hr(write, "═");
   wline(write, chalk.bold.white(`  ${appName}`));
-  wline(write, chalk.gray("  PostgreSQL + natural language (LLM)"));
+  const engine = dbType === "mysql" ? "MySQL" : "PostgreSQL";
+  wline(write, chalk.gray(`  ${engine} + natural language (LLM)`));
   hr(write, "═");
-  printCommandsReference(write, mode);
+  printCommandsReference(write, mode, dbType);
 }
 
 export function writeUserQuestion(write, question) {

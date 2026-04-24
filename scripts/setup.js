@@ -3,10 +3,33 @@ import path from "path";
 import { fileURLToPath } from "url";
 import inquirer from "inquirer";
 import chalk from "chalk";
+import { resolveDbType } from "../src/config.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(__dirname, "..");
 const envPath = path.join(root, ".env");
+
+const DEFAULT_PG_URL = "postgresql://user:password@localhost:5432/postgres";
+const DEFAULT_MYSQL_URL = "mysql://user:password@127.0.0.1:3306/mydb";
+
+function isUrlForEngine(url, engine) {
+  const s = String(url || "")
+    .trim()
+    .toLowerCase();
+  if (!s) return false;
+  if (engine === "mysql") {
+    return /^(mysql|mariadb):\/\//.test(s);
+  }
+  return /^postgres(ql)?:\/\//.test(s);
+}
+
+function defaultDatabaseUrl(answers, existing) {
+  const u = existing.DATABASE_URL?.trim();
+  if (u && isUrlForEngine(u, answers.DB_TYPE)) {
+    return u;
+  }
+  return answers.DB_TYPE === "mysql" ? DEFAULT_MYSQL_URL : DEFAULT_PG_URL;
+}
 
 function maskSecret(value, show = 4) {
   if (!value || value.length <= show) return "***";
@@ -26,45 +49,92 @@ async function main() {
     console.log(chalk.gray(`Found .env — you can update values below.\n`));
   }
 
+  const initialEngine = resolveDbType(
+    existing.DATABASE_URL || "",
+    existing.DB_TYPE || existing.DATABASE_TYPE,
+  );
+
   const answers = await inquirer.prompt([
+    {
+      type: "list",
+      name: "DB_TYPE",
+      message: "Database engine (DB_TYPE)",
+      choices: [
+        { name: "PostgreSQL (postgres(ql)://… )", value: "postgres" },
+        { name: "MySQL / MariaDB (mysql://… )", value: "mysql" },
+      ],
+      default: initialEngine,
+    },
     {
       type: "input",
       name: "DATABASE_URL",
-      message: "PostgreSQL connection URL (DATABASE_URL)",
-      default: existing.DATABASE_URL || "postgresql://user:password@localhost:5432/mydb",
-      validate: (v) =>
-        /^postgres(ql)?:\/\/.+/i.test(String(v).trim()) || "Use a postgres:// or postgresql:// URL",
+      message: (a) => {
+        const tip =
+          a.DB_TYPE === "mysql"
+            ? "mysql://USER:PASS@127.0.0.1:PORT/DATABASE  — use 127.0.0.1:3306 if unsure"
+            : "postgresql://USER:PASS@localhost:PORT/DATABASE  — e.g. port 5432, db postgres";
+        return `Connection URL — ${chalk.dim(tip)}`;
+      },
+      default: (a) => defaultDatabaseUrl(a, existing),
+      validate: (v, a) => {
+        const s = String(v).trim();
+        if (a.DB_TYPE === "mysql") {
+          return /^(mysql|mariadb):\/\/.+/i.test(s) || "URL must start with mysql:// or mariadb:// (see suggestion above).";
+        }
+        return /^postgres(ql)?:\/\/.+/i.test(s) || "URL must start with postgres:// or postgresql:// (see suggestion above).";
+      },
     },
     {
       type: "input",
       name: "OPENAI_API_KEY",
-      message: "API key LLM (OpenAI-compatible, OPENAI_API_KEY)",
-      default: existing.OPENAI_API_KEY || "",
-      validate: (v) => (String(v).trim() ? true : "API key is required for natural-language mode"),
+      message: () => {
+        const keyHint =
+          "OpenAI or compatible; Google Gemini key (AI Studio) works too; required for `?` NL mode";
+        return `API key (OPENAI_API_KEY) — ${chalk.dim(keyHint)}`;
+      },
+      default: existing.OPENAI_API_KEY || existing.GEMINI_API_KEY || "",
+      validate: (v) => (String(v).trim() ? true : "Enter an API key (required for ? NL mode; skip only if you will edit .env for SQL-only)"),
     },
     {
       type: "input",
       name: "OPENAI_BASE_URL",
-      message: "API base URL (leave empty for OpenAI default)",
-      default: existing.OPENAI_BASE_URL || "https://api.openai.com/v1",
+      message: () => {
+        const ex =
+          "OpenAI: https://api.openai.com/v1 · Ollama: http://127.0.0.1:11434/v1 · Gemini: https://generativelanguage.googleapis.com/v1beta/openai";
+        return `API base URL (OPENAI_BASE_URL) — ${chalk.dim(ex)}`;
+      },
+      default:
+        existing.OPENAI_BASE_URL ||
+        existing.GEMINI_BASE_URL ||
+        "https://api.openai.com/v1",
     },
     {
       type: "input",
       name: "OPENAI_MODEL",
-      message: "Chat model name",
+      message: () => {
+        const ex =
+          "e.g. gpt-4o-mini, gpt-4o, gemini-2.0-flash — must match what your base URL serves";
+        return `Chat model (OPENAI_MODEL) — ${chalk.dim(ex)}`;
+      },
       default: existing.OPENAI_MODEL || "gpt-4o-mini",
     },
     {
       type: "list",
       name: "DEFAULT_MODE",
-      message: "Default mode when running npm start",
+      message: (a) => {
+        const tip =
+          a.DB_TYPE === "mysql"
+            ? "verify = safer to review LLM SQL before it hits MySQL"
+            : "verify = safer to review LLM SQL before it hits PostgreSQL";
+        return `Default run mode — ${chalk.dim(tip)}`;
+      },
       choices: [
         {
-          name: "verify — show NL-generated SQL first, confirm then run",
+          name: "verify — show NL SQL first, confirm, then run",
           value: "verify",
         },
         {
-          name: "swift — run NL-generated SQL immediately without confirmation",
+          name: "swift — run NL-generated SQL immediately (no confirm)",
           value: "swift",
         },
       ],
@@ -73,6 +143,7 @@ async function main() {
   ]);
 
   const block = [
+    `DB_TYPE=${answers.DB_TYPE}`,
     `DATABASE_URL=${JSON.stringify(answers.DATABASE_URL.trim())}`,
     `OPENAI_API_KEY=${JSON.stringify(answers.OPENAI_API_KEY.trim())}`,
     `OPENAI_BASE_URL=${JSON.stringify((answers.OPENAI_BASE_URL || "").trim() || "https://api.openai.com/v1")}`,
