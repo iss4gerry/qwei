@@ -2,15 +2,15 @@
 
 A small terminal client for **PostgreSQL** or **MySQL** / **MariaDB**: run SQL as usual, or prefix a line with `?` to ask in plain language and have an LLM propose a query from a **schema summary** (Postgres: `public`; MySQL: the current database).
 
-You need **Node.js 18+** and a reachable database server. Natural-language mode requires a key for a service that implements the **OpenAI Chat Completions** shape (`/v1/chat/completions` or the same path under a custom base), including **OpenAI**, **Ollama**, **vLLM**, and **Google Gemini** (see below).
+You need **Node.js 20+** and a reachable database server. Natural language (`? …`) is configured in `.env`. Run `npm run setup` to choose the LLM provider, or set variables by hand (see the table below).
 
 ---
 
 ## What to have ready
 
 1. **PostgreSQL or MySQL (or MariaDB)** — instance running and a valid connection URL. For MySQL, use `mysql://` or `mariadb://` and set `DB_TYPE=mysql` (or rely on the URL: the app infers the engine from the scheme when `DB_TYPE` is omitted).
-2. **LLM API key** — only used when you use natural language (`? …`). The `npm run setup` wizard asks for it. If you only want raw SQL, create `.env` yourself with at least `DATABASE_URL` (copy from `.env.example`) and fill in the URL; you do not need `OPENAI_API_KEY` until you use `?`.
-3. **(Optional)** Base URL and model name if you are not using the default OpenAI endpoint.
+2. **For `?` mode** — an API key and model, depending on whether you use **Google Gemini (official JS SDK)** or any **OpenAI-style HTTP** provider (OpenAI, Ollama, vLLM, or Gemini’s [OpenAI-compatibility](https://ai.google.dev/gemini-api/docs/openai) layer).
+3. If you only want **raw SQL** (no `?`), you can create `.env` with at least `DATABASE_URL` and skip LLM settings until you need them.
 
 ---
 
@@ -29,27 +29,28 @@ Run the wizard; it writes `.env` in the project root:
 npm run setup
 ```
 
-Main variables:
+The wizard first asks for the **LLM provider**:
+
+- **OpenAI, Ollama, or any OpenAI-compatible base URL** — the app uses `fetch` to `…/v1/chat/completions` (you set `OPENAI_BASE_URL` and an API key).
+- **Google Gemini (official @google/genai SDK)** — no custom URL: you set a [Google AI Studio](https://aistudio.google.com/apikey) key and a Gemini model id. This matches Google’s [documented](https://www.npmjs.com/package/@google/genai) `GoogleGenAI` + `models.generateContent` flow.
 
 | Variable | Description |
 |----------|-------------|
-| `DB_TYPE` | `postgres` (default) or `mysql`. If unset, the URL scheme is used (`mysql://` → MySQL, `postgres://` → PostgreSQL). |
-| `DATABASE_URL` | `postgres(ql)://...` for Postgres, or `mysql://` / `mariadb://...` for MySQL. |
-| `OPENAI_API_KEY` | Key for the chat API (the wizard prompts for this). You can also use **`GEMINI_API_KEY`**; if `OPENAI_API_KEY` is unset, that value is used (see Gemini below). |
-| `OPENAI_BASE_URL` | Defaults to `https://api.openai.com/v1` (OpenAI), or, if you only set `GEMINI_API_KEY`, to Google’s **OpenAI-compatible** Gemini base (see below). You may set **`GEMINI_BASE_URL`** instead; it is treated like `OPENAI_BASE_URL` when the latter is empty. |
-| `OPENAI_MODEL` | Model id your provider expects, e.g. `gpt-4o-mini` or `gemini-2.0-flash` for the Gemini base. |
-| `DEFAULT_MODE` | `verify` — show NL-generated SQL first, confirm before run. `swift` — run it immediately. |
+| `DB_TYPE` | `postgres` (default) or `mysql`. If unset, the URL scheme is used. |
+| `DATABASE_URL` | `postgres(ql)://…` or `mysql://` / `mariadb://…`. |
+| `LLM_PROVIDER` | `openai` (HTTP chat/completions) or `gemini` (SDK). Defaults to `openai` if omitted (existing setups keep working). |
+| **If `openai`:** `OPENAI_API_KEY`, `OPENAI_BASE_URL` (e.g. `https://api.openai.com/v1` or Ollama’s `http://127.0.0.1:11434/v1`), `OPENAI_MODEL` | Same as a typical “OpenAI-compatible” client. For Gemini **without** the SDK, you can also point `OPENAI_BASE_URL` to `https://generativelanguage.googleapis.com/v1beta/openai` and use a model such as `gemini-2.0-flash`. |
+| **If `gemini`:** `GEMINI_API_KEY`, `OPENAI_MODEL` | The SDK key (same as AI Studio). Default model if unset: **`gemini-3-flash-preview`**. You may put the key in `OPENAI_API_KEY` instead; it is also accepted. |
+| `DEFAULT_MODE` | `verify` — show NL SQL first, then confirm. `swift` — run immediately. |
 
 To configure by hand, copy `.env.example` to `.env` and edit.
 
-### Google Gemini (API)
+### Gemini: SDK vs OpenAI-compatible HTTP
 
-There is no separate code path: Google exposes an [OpenAI-compatible](https://ai.google.dev/gemini-api/docs/openai) chat endpoint. The app will call it the same way as OpenAI.
-
-1. Create a key in [Google AI Studio](https://aistudio.google.com/apikey).
-2. In `.env`, either set `OPENAI_API_KEY` to that key, or set `GEMINI_API_KEY` and leave `OPENAI_API_KEY` empty.
-3. Set **`OPENAI_BASE_URL`** to `https://generativelanguage.googleapis.com/v1beta/openai` (or omit it if you use **only** `GEMINI_API_KEY` — the app defaults the base to that URL in that case).
-4. Set **`OPENAI_MODEL`** to a model your key can use, e.g. `gemini-2.0-flash` (check the current model list in the Gemini / OpenAI compatibility docs).
+| Goal | `LLM_PROVIDER` | How |
+|--------|------------------|-----|
+| Official **@google/genai** (`generateContent`) | `gemini` | `GEMINI_API_KEY=…` — default `OPENAI_MODEL` is `gemini-3-flash-preview` if you omit it. |
+| Same as above but **no SDK**; treat Gemini like another OpenAI URL | `openai` (default) | `OPENAI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai`, `OPENAI_API_KEY=…` (or `GEMINI_API_KEY` if `OPENAI` is empty), `OPENAI_MODEL=gemini-2.0-flash`. |
 
 ---
 

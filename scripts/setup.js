@@ -54,6 +54,9 @@ async function main() {
     existing.DB_TYPE || existing.DATABASE_TYPE,
   );
 
+  const defaultLlm =
+    (existing.LLM_PROVIDER || "openai").toLowerCase() === "gemini" ? "gemini" : "openai";
+
   const answers = await inquirer.prompt([
     {
       type: "list",
@@ -85,22 +88,39 @@ async function main() {
       },
     },
     {
+      type: "list",
+      name: "LLM_PROVIDER",
+      message: "Natural language (`?`) needs an LLM. Which provider do you use?",
+      choices: [
+        {
+          name: "OpenAI, Ollama, or any OpenAI-compatible base URL (HTTP /v1/chat/completions)",
+          value: "openai",
+        },
+        {
+          name: "Google Gemini — official @google/genai SDK (no custom URL; Google AI Studio key)",
+          value: "gemini",
+        },
+      ],
+      default: defaultLlm,
+    },
+    {
       type: "input",
       name: "OPENAI_API_KEY",
+      when: (a) => a.LLM_PROVIDER === "openai",
       message: () => {
-        const keyHint =
-          "OpenAI or compatible; Google Gemini key (AI Studio) works too; required for `?` NL mode";
+        const keyHint = "for OpenAI, Ollama, any vendor that implements chat/completions; required for `?`";
         return `API key (OPENAI_API_KEY) — ${chalk.dim(keyHint)}`;
       },
-      default: existing.OPENAI_API_KEY || existing.GEMINI_API_KEY || "",
-      validate: (v) => (String(v).trim() ? true : "Enter an API key (required for ? NL mode; skip only if you will edit .env for SQL-only)"),
+      default: () => existing.OPENAI_API_KEY || "",
+      validate: (v) => (String(v).trim() ? true : "Enter an API key (required for `?` NL mode)"),
     },
     {
       type: "input",
       name: "OPENAI_BASE_URL",
+      when: (a) => a.LLM_PROVIDER === "openai",
       message: () => {
         const ex =
-          "OpenAI: https://api.openai.com/v1 · Ollama: http://127.0.0.1:11434/v1 · Gemini: https://generativelanguage.googleapis.com/v1beta/openai";
+          "https://api.openai.com/v1 (OpenAI) · http://127.0.0.1:11434/v1 (Ollama) · vendors’ /v1 base";
         return `API base URL (OPENAI_BASE_URL) — ${chalk.dim(ex)}`;
       },
       default:
@@ -110,13 +130,32 @@ async function main() {
     },
     {
       type: "input",
-      name: "OPENAI_MODEL",
+      name: "GEMINI_API_KEY",
+      when: (a) => a.LLM_PROVIDER === "gemini",
       message: () => {
-        const ex =
-          "e.g. gpt-4o-mini, gpt-4o, gemini-2.0-flash — must match what your base URL serves";
-        return `Chat model (OPENAI_MODEL) — ${chalk.dim(ex)}`;
+        const h = "from https://aistudio.google.com/apikey — this project calls Gemini via the official @google/genai SDK";
+        return `Google AI Studio key (GEMINI_API_KEY) — ${chalk.dim(h)}`;
       },
-      default: existing.OPENAI_MODEL || "gpt-4o-mini",
+      default: () => existing.GEMINI_API_KEY || existing.OPENAI_API_KEY || "",
+      validate: (v) => (String(v).trim() ? true : "Enter a Google API key (required for `?` NL mode)"),
+    },
+    {
+      type: "input",
+      name: "OPENAI_MODEL",
+      message: (a) => {
+        if (a.LLM_PROVIDER === "gemini") {
+          return `Model id (OPENAI_MODEL) — ${chalk.dim("default: gemini-3-flash-preview; override if needed")}`;
+        }
+        return `Chat model (OPENAI_MODEL) — ${chalk.dim("e.g. gpt-4o-mini, llama3 (Ollama), …")}`;
+      },
+      default: (a) => {
+        if (a.LLM_PROVIDER === "gemini") {
+          return existing.OPENAI_MODEL && existing.OPENAI_MODEL.length > 0
+            ? existing.OPENAI_MODEL
+            : "gemini-3-flash-preview";
+        }
+        return existing.OPENAI_MODEL || "gpt-4o-mini";
+      },
     },
     {
       type: "list",
@@ -142,21 +181,33 @@ async function main() {
     },
   ]);
 
-  const block = [
+  const blockLines = [
     `DB_TYPE=${answers.DB_TYPE}`,
     `DATABASE_URL=${JSON.stringify(answers.DATABASE_URL.trim())}`,
-    `OPENAI_API_KEY=${JSON.stringify(answers.OPENAI_API_KEY.trim())}`,
-    `OPENAI_BASE_URL=${JSON.stringify((answers.OPENAI_BASE_URL || "").trim() || "https://api.openai.com/v1")}`,
+    `LLM_PROVIDER=${answers.LLM_PROVIDER}`,
+  ];
+  if (answers.LLM_PROVIDER === "openai") {
+    blockLines.push(
+      `OPENAI_API_KEY=${JSON.stringify(answers.OPENAI_API_KEY.trim())}`,
+      `OPENAI_BASE_URL=${JSON.stringify((answers.OPENAI_BASE_URL || "").trim() || "https://api.openai.com/v1")}`,
+    );
+  } else {
+    blockLines.push(`GEMINI_API_KEY=${JSON.stringify(answers.GEMINI_API_KEY.trim())}`);
+  }
+  blockLines.push(
     `OPENAI_MODEL=${JSON.stringify(answers.OPENAI_MODEL.trim())}`,
     `DEFAULT_MODE=${answers.DEFAULT_MODE}`,
     "",
-  ].join("\n");
+  );
+  const block = blockLines.join("\n");
 
   fs.writeFileSync(envPath, block, "utf8");
 
+  const keyToMask =
+    answers.LLM_PROVIDER === "gemini" ? answers.GEMINI_API_KEY : answers.OPENAI_API_KEY;
   console.log(
     chalk.green("\n✓ Saved configuration to .env"),
-    chalk.gray(`(API key: ${maskSecret(answers.OPENAI_API_KEY)})\n`),
+    chalk.gray(`(LLM: ${answers.LLM_PROVIDER} · key: ${maskSecret(keyToMask)})\n`),
   );
   console.log(chalk.gray("Run: npm start\n"));
 }

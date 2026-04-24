@@ -9,7 +9,7 @@
     "start": "node src/index.js"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   },
   "dependencies": {
     "@google/genai": "^1.50.1",

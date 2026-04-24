@@ -1,4 +1,5 @@
 import { assertAiConfig } from "./config.js";
+import { GoogleGenAI } from "@google/genai";
 
 function extractSqlBlock(text) {
   const fenced = text.match(/```(?:sql)?\s*([\s\S]*?)```/i);
@@ -77,6 +78,9 @@ Be concise: mention scan types, joins, cost estimates if present, and practical 
 }
 
 async function chatCompletion(cfg, system, user) {
+  if (cfg.LLM_PROVIDER === "gemini") {
+    return chatCompletionGemini(cfg, system, user);
+  }
   const url = `${cfg.OPENAI_BASE_URL}/chat/completions`;
   const res = await fetch(url, {
     method: "POST",
@@ -103,4 +107,24 @@ async function chatCompletion(cfg, system, user) {
   const content = data?.choices?.[0]?.message?.content;
   if (!content) throw new Error("Empty or unrecognized LLM response.");
   return String(content);
+}
+
+/**
+ * Official Gemini SDK (`@google/genai`). Uses `OPENAI_MODEL` in config as the Gemini model id.
+ */
+async function chatCompletionGemini(cfg, system, user) {
+  const ai = new GoogleGenAI({ apiKey: /** @type {string} */ (cfg.GEMINI_API_KEY) });
+  const response = await ai.models.generateContent({
+    model: cfg.OPENAI_MODEL,
+    contents: user,
+    config: {
+      systemInstruction: system,
+      temperature: 0.2,
+    },
+  });
+  const text = response.text;
+  if (text == null || !String(text).trim()) {
+    throw new Error("Empty or unrecognized LLM response (Gemini).");
+  }
+  return String(text);
 }
