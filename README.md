@@ -2,37 +2,39 @@
 
 A small terminal client for **PostgreSQL** or **MySQL** / **MariaDB**: run SQL as usual, or prefix a line with `?` to ask in plain language and have an LLM propose a query from a **schema summary** (Postgres: `public`; MySQL: the current database).
 
-You need **Node.js 20+** and a reachable database server. Natural language (`? …`) is configured in `.env`. Run `npm run setup` to choose the LLM provider, or set variables by hand (see the table below).
-
 ---
 
-## What to have ready
+## How to set up (wizard)
 
-1. **PostgreSQL or MySQL (or MariaDB)** — instance running and a valid connection URL. For MySQL, use `mysql://` or `mariadb://` and set `DB_TYPE=mysql` (or rely on the URL: the app infers the engine from the scheme when `DB_TYPE` is omitted).
-2. **For `?` mode** — an API key and model, depending on whether you use **Google Gemini (official JS SDK)** or any **OpenAI-style HTTP** provider (OpenAI, Ollama, vLLM, or Gemini’s [OpenAI-compatibility](https://ai.google.dev/gemini-api/docs/openai) layer).
-3. If you only want **raw SQL** (no `?`), you can create `.env` with at least `DATABASE_URL` and skip LLM settings until you need them.
-
----
-
-## Install
+**Requirements:** [Node.js 20+](https://nodejs.org/) and a running database (connection URL and credentials at hand).
 
 ```bash
 cd sql-terminal-client
 npm install
-```
-
-## First-time configuration
-
-Run the wizard; it writes `.env` in the project root:
-
-```bash
 npm run setup
 ```
 
-The wizard first asks for the **LLM provider**:
+`npm run setup` is an interactive wizard: it writes `.env` in the project root. It asks for **database type** and **URL**, then **LLM provider** (OpenAI / Ollama / any `…/v1/chat/completions` base URL, or **Google Gemini** via the official SDK), and **model name** and **default `?` mode** (verify vs swift). You can re-run the wizard any time to change options.
 
-- **OpenAI, Ollama, or any OpenAI-compatible base URL** — the app uses `fetch` to `…/v1/chat/completions` (you set `OPENAI_BASE_URL` and an API key).
-- **Google Gemini (official @google/genai SDK)** — no custom URL: you set a [Google AI Studio](https://aistudio.google.com/apikey) key and a Gemini model id. This matches Google’s [documented](https://www.npmjs.com/package/@google/genai) `GoogleGenAI` + `models.generateContent` flow.
+```bash
+npm start
+```
+
+This checks the database connection, then opens the REPL. The default prompt is **qwei** (override with `APP_NAME` in `.env`).
+
+**Manual .env** — if you prefer not to use the wizard, copy [`.env.example`](./.env.example) to `.env` and fill in the variables; see the table in [Environment reference](#environment-reference) below.
+
+---
+
+## What to have ready (before you run the wizard)
+
+1. **PostgreSQL or MySQL (or MariaDB)** — a valid `DATABASE_URL` (for MySQL, `mysql://` or `mariadb://`; you can set `DB_TYPE=mysql` or let the app infer the engine from the URL).
+2. **For natural language (`? …`)** — an API key and model, **or** skip LLM questions and edit `.env` later if you only want raw SQL.
+3. **LLM choice** (when asked): use **OpenAI-style HTTP** (OpenAI, Ollama, vLLM, or Gemini’s [OpenAI-compatibility](https://ai.google.dev/gemini-api/docs/openai) URL), or **Gemini (official [@google/genai](https://www.npmjs.com/package/@google/genai) SDK** + [AI Studio](https://aistudio.google.com/apikey) key. The wizard’s Gemini path defaults the model to **`gemini-3-flash-preview`**.
+
+---
+
+## Environment reference
 
 | Variable | Description |
 |----------|-------------|
@@ -43,8 +45,6 @@ The wizard first asks for the **LLM provider**:
 | **If `gemini`:** `GEMINI_API_KEY`, `OPENAI_MODEL` | The SDK key (same as AI Studio). Default model if unset: **`gemini-3-flash-preview`**. You may put the key in `OPENAI_API_KEY` instead; it is also accepted. |
 | `DEFAULT_MODE` | `verify` — show NL SQL first, then confirm. `swift` — run immediately. |
 
-To configure by hand, copy `.env.example` to `.env` and edit.
-
 ### Gemini: SDK vs OpenAI-compatible HTTP
 
 | Goal | `LLM_PROVIDER` | How |
@@ -54,24 +54,14 @@ To configure by hand, copy `.env.example` to `.env` and edit.
 
 ---
 
-## Run
-
-```bash
-npm start
-```
-
-The app checks the database connection, then opens a REPL. The default prompt label is **qwei** (override with `APP_NAME` in `.env`).
-
----
-
 ## Inside the REPL
 
 - Type **SQL** directly (e.g. `SELECT …`).
-- Lines starting with **`?`** — natural language; the LLM proposes SQL using the `public` schema.
+- Lines starting with **`?`** — natural language; the LLM proposes SQL using the current database schema.
 - **`/help`** — built-in commands (`/tables`, `/schema`, `/clear`, `/mode`, `/plan`, `/q`, etc.).
 - **`/mode`** — switch verify ↔ swift without editing `.env`.
 - **`/schema`** — refresh the cached schema summary for the LLM.
-- **`/tables`** or psql-style **`\dt`**, **`\d`** — short list of relations in `public`.
+- **`/tables`** or psql-style **`\dt`**, **`\d`** — short list of relations in your database.
 
 Optional `.env` flags: `NO_UWU=1` hides the small ASCII cat on startup; `APP_NAME` changes the title and prompt text.
 
